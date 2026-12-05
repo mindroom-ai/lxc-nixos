@@ -11,12 +11,12 @@ in
   publicBaseDomain = "lab.mindroom.chat";
   publicSiteDomain = siteDomain;
   publicChatDomain = "chat.lab.mindroom.chat";
-  tuwunelVersion = "v2.1.0-mindroom.10";
-  tuwunelArchiveHash = "sha256-ksD+k5Qe5qNnGpXk8/N7RLJOZdbgY50HVuzpzJs5v0M=";
+  tuwunelVersion = "v2.1.0-mindroom.11";
+  tuwunelArchiveHash = "sha256-fS18GQB7b2E/PSPenWg5LDvmQ6+qn1v6CrRCKwZHWOM=";
 
   # Pinned commits for the runtime git checkouts. All pins in this file are
   # bumped daily by .github/workflows/update-pins.yml; to bump by hand run
   # scripts/update-pins.sh and rebuild.
-  mindroomRev = "1d71309daed0a36950cea4a2d81c88b8aab171dc";
-  mindroomChatRev = "281d356632fbec16906c95a770e672d430c25fd1";
+  mindroomRev = "cc50f51db0a15c65a3a56eee39bd42a233843888";
+  mindroomChatRev = "a1a68103e4e8b2eba141f6fa9bc83aa2939617db";
 }
