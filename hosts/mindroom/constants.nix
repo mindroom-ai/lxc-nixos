@@ -17,6 +17,6 @@ in
   # Pinned commits for the runtime git checkouts. All pins in this file are
   # bumped daily by .github/workflows/update-pins.yml; to bump by hand run
   # scripts/update-pins.sh and rebuild.
-  mindroomRev = "a4fe1d455c1b8a71c9dac1bf0c652ba803e45390";
-  mindroomChatRev = "d49df8446622ed6616991e045aef9c1569c834bd";
+  mindroomRev = "c4f42c50aa2b11458d85b80d889317353cf08de7";
+  mindroomChatRev = "769932bcad8855508312a4cad99695e2406a9352";
 }
