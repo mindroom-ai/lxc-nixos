@@ -22,7 +22,14 @@ in
   # new code immediately; the checkout service re-runs first (After/Wants).
   systemd.services = lib.mkMerge [
     (lib.mkIf cfg.lab.enable {
-      mindroom-lab.restartTriggers = [ constants.mindroomRev ];
+      mindroom-lab = {
+        restartTriggers = [ constants.mindroomRev ];
+        # systemd's EnvironmentFile values override these deployment defaults.
+        environment = {
+          MINDROOM_PUBLIC_URL = "https://${constants.siteDomain}";
+          MINDROOM_CONNECTIONS_ALLOWED_ORIGINS = builtins.toJSON [ "https://${constants.publicChatDomain}" ];
+        };
+      };
     })
     (lib.mkIf cfg.chat.enable {
       mindroom-chat.restartTriggers = [ constants.mindroomRev ];

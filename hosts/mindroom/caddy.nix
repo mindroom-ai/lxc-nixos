@@ -5,7 +5,7 @@ let
     publicChatDomain
     publicSiteDomain
     ;
-  chatEnabled = config.mindroom.runtime.chat.enable;
+  inherit (config.mindroom.runtime) lab chat;
 in
 {
   services.caddy = {
@@ -38,7 +38,8 @@ in
               }
             }
 
-            handle /_matrix/* {
+            @homeserver path /_matrix/* /_tuwunel/* /.well-known/openid-configuration
+            handle @homeserver {
               reverse_proxy 127.0.0.1:8008
             }
 
@@ -47,7 +48,7 @@ in
             }
 
             ${
-              if chatEnabled then
+              if chat.enable then
                 ''
                   # The hosted-runtime backend (mindroom-chat) serves the app
                   # and the /v1/local-mindroom API on 8766.
@@ -57,10 +58,33 @@ in
                 ''
               else
                 ''
-                  # Without the chat runtime there is no app backend on this
-                  # domain; only the Matrix API and well-known endpoints
-                  # exist. The lab dashboard (127.0.0.1:8765) is deliberately
-                  # not proxied: it is unauthenticated.
+                  ${
+                    if lab.enable then
+                      ''
+                        # Use the decoded, uncleaned path (unlike Caddy's path matcher).
+                        # Do not let ambiguous paths into the no-key lab API.
+                        @connections {
+                          vars_regexp {http.request.uri.path} ^/(api/)?connections(/.*)?$
+                          not vars_regexp {http.request.uri.path} `//|/\.{1,2}(/|$)|\\|%[0-9A-Fa-f]{2}`
+                        }
+                        handle @connections {
+                          reverse_proxy 127.0.0.1:8765
+                        }
+
+                        # Callback completion requires pending OAuth state; /success
+                        # relies on dashboard auth, which is not enabled in the lab.
+                        @oauth_callback {
+                          method GET
+                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/callback$
+                        }
+                        handle @oauth_callback {
+                          reverse_proxy 127.0.0.1:8765
+                        }
+                      ''
+                    else
+                      ""
+                  }
+                  # Never proxy the no-key lab dashboard or its other APIs.
                   handle {
                     respond "Not found" 404
                   }
