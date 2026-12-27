@@ -256,9 +256,9 @@ esac
   content_for chat-runtime.env "$repo_root/templates/chat-runtime.env.example" >"$content_dir/chat-runtime.env"
 )
 
-if grep -Eq '^(# )?MATRIX_REGISTRATION_TOKEN=$' "$content_dir/lab-runtime.env"; then
+if grep -q '^MATRIX_REGISTRATION_TOKEN=$' "$content_dir/lab-runtime.env"; then
   # sed -i.bak (no space) works with both GNU and BSD sed.
-  sed -E -i.bak "s/^(# )?MATRIX_REGISTRATION_TOKEN=\$/MATRIX_REGISTRATION_TOKEN=$registration_token/" "$content_dir/lab-runtime.env"
+  sed -i.bak "s|^MATRIX_REGISTRATION_TOKEN=\$|MATRIX_REGISTRATION_TOKEN=$registration_token|" "$content_dir/lab-runtime.env"
   rm -f "$content_dir/lab-runtime.env.bak"
 elif ! grep -q "^MATRIX_REGISTRATION_TOKEN=$registration_token\$" "$content_dir/lab-runtime.env"; then
   echo "WARNING: MATRIX_REGISTRATION_TOKEN in lab-runtime.env differs from the" >&2

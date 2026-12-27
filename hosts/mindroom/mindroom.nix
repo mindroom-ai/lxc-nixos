@@ -26,6 +26,7 @@ in
         restartTriggers = [ constants.mindroomRev ];
         # systemd's EnvironmentFile values override these deployment defaults.
         environment = {
+          MATRIX_PUBLIC_HOMESERVER = "https://${constants.siteDomain}";
           MINDROOM_PUBLIC_URL = "https://${constants.siteDomain}";
           MINDROOM_CONNECTIONS_ALLOWED_ORIGINS = builtins.toJSON [ "https://${constants.publicChatDomain}" ];
         };
