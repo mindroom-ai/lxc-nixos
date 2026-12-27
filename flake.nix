@@ -27,8 +27,9 @@
         modules = commonModules ++ [ ./hosts/mindroom/default.nix ];
       };
 
-      # The pinned ragenix CLI, used by scripts/bootstrap-secrets.sh.
-      packages.${system}.ragenix = ragenix.packages.${system}.default;
+      # Use the CLI from locked nixpkgs, like the sibling microVM deployment.
+      # The ragenix input still provides the existing agenix activation module.
+      packages.${system} = { inherit (nixpkgs.legacyPackages.${system}) ragenix; };
 
       # Eval-only check: `nix flake check` instantiates the full system
       # (catching every Nix-level error) without building the multi-GB
