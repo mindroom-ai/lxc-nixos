@@ -163,10 +163,11 @@ in
               exit 0
             fi
             echo "Checking out pinned revision $repo_rev in $repo_path."
-            git -C "$repo_path" checkout --detach "$repo_rev"
+            # Clean first: once HEAD matches the pin, a retry skips this step.
             ${lib.optionalString repo.invalidateFrontendDist ''
               git -C "$repo_path" clean -fdX -- frontend/dist
             ''}
+            git -C "$repo_path" checkout --detach "$repo_rev"
             exit 0
           fi
 
