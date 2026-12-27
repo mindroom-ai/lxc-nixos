@@ -405,8 +405,7 @@ fi
 
 echo
 echo "Secrets bootstrapped for host '$host'."
-echo "The Tuwunel registration token was written to registration-token.age and"
-echo "synced into lab-runtime.env.age; there is nothing to keep aligned by hand."
+echo "Ensure MATRIX_REGISTRATION_TOKEN in lab-runtime.env.age matches registration-token.age if either file was kept or edited."
 if [ -n "$values_dir" ]; then
   echo "Reminder: $values_dir contains plaintext secrets; delete it when done."
 fi

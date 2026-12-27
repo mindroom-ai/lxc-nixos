@@ -116,9 +116,11 @@ let
       ];
       wantedBy = [ "multi-user.target" ];
       path = with pkgs; [
+        bun
         coreutils
         git
         gnugrep
+        nodejs_22
       ];
       # First boot: run `mindroom config init` to generate config.yaml (reading
       # MINDROOM_OWNER_USER_ID from the agenix env), remove config init's starter

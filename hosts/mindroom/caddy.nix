@@ -71,14 +71,25 @@ in
                           reverse_proxy 127.0.0.1:8765
                         }
 
-                        # Callback completion requires pending OAuth state; /success
-                        # relies on dashboard auth, which is not enabled in the lab.
+                        # Callback completion requires pending OAuth state.
                         @oauth_callback {
                           method GET
                           vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/callback$
                         }
                         handle @oauth_callback {
                           reverse_proxy 127.0.0.1:8765
+                        }
+
+                        # Open dashboard OAuth pages on the browser's local tunnel, never through Caddy.
+                        @oauth_loopback {
+                          method GET HEAD
+                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/(authorize|reset|success)$
+                        }
+                        log_skip @oauth_loopback
+                        handle @oauth_loopback {
+                          header Cache-Control "no-store"
+                          header Referrer-Policy "no-referrer"
+                          redir http://localhost:8765{uri} 302
                         }
                       ''
                     else

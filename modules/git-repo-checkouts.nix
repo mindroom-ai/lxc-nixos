@@ -57,6 +57,12 @@ in
               description = "Service group used for clone, fetch, checkout, and pull.";
             };
 
+            invalidateFrontendDist = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Clean ignored frontend/dist after switching an existing checkout to a different pin.";
+            };
+
             dirMode = lib.mkOption {
               type = lib.types.str;
               default = "0755";
@@ -158,6 +164,9 @@ in
             fi
             echo "Checking out pinned revision $repo_rev in $repo_path."
             git -C "$repo_path" checkout --detach "$repo_rev"
+            ${lib.optionalString repo.invalidateFrontendDist ''
+              git -C "$repo_path" clean -fdX -- frontend/dist
+            ''}
             exit 0
           fi
 
