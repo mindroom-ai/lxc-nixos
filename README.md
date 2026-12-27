@@ -50,6 +50,7 @@ The container also includes Docker, Incus, distrobox, and CLI dev tools for the 
 - **HTTPS / TLS:** Caddy listens on plain HTTP port 80 only; put a TLS-terminating reverse proxy in front before exposing publicly (see [TLS Model](AGENTS.md#tls-model)).
 - **Matrix account sign-in:** Fresh installs enable native Tuwunel sign-in and bootstrap credential encryption.
   If only the lab runtime is enabled, set Chat's **Computer service URL** to `https://mindroom.lab.mindroom.chat` in Settings and select **Open Connections**.
+  In lab-only mode, OAuth callback and success pages stay public for Connections, while authorize and reset links redirect to the local dashboard.
   The Matrix account controls need compatible MindRoom and Chat versions and an agent with `matrix_user`; the current pins predate those controls.
   Existing installs must opt in without losing access to plaintext credentials; see [Matrix Account Sign-In](AGENTS.md#matrix-account-sign-in) for the migration warning and [TLS Model](AGENTS.md#tls-model) for the routes the TLS proxy must reach.
 - **Updates:** Pinned versions update daily via GitHub Actions; `git pull` plus `nixos-rebuild switch` applies them while leaving local checkout edits untouched (see [Version Pinning and Updates](AGENTS.md#version-pinning-and-updates)).

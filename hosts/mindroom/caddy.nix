@@ -18,6 +18,10 @@ in
       # itself (requires public DNS + reachability on 80/443).
       "${publicSiteDomain}:80" = {
         extraConfig = ''
+          # These OAuth URLs can carry codes, state, or link tokens in the query.
+          @oauth_browser_urls vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/(authorize|reset|callback|success)$
+          log_skip @oauth_browser_urls
+
           route {
             # Served even though federation is disabled in Tuwunel; harmless,
             # and correct if federation is ever turned on.
@@ -71,21 +75,20 @@ in
                           reverse_proxy 127.0.0.1:8765
                         }
 
-                        # Callback completion requires pending OAuth state.
-                        @oauth_callback {
+                        # The callback requires pending OAuth state; success only renders a notice.
+                        @oauth_return {
                           method GET
-                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/callback$
+                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/(callback|success)$
                         }
-                        handle @oauth_callback {
+                        handle @oauth_return {
                           reverse_proxy 127.0.0.1:8765
                         }
 
                         # Open dashboard OAuth pages on the browser's local tunnel, never through Caddy.
                         @oauth_loopback {
                           method GET HEAD
-                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/(authorize|reset|success)$
+                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/(authorize|reset)$
                         }
-                        log_skip @oauth_loopback
                         handle @oauth_loopback {
                           header Cache-Control "no-store"
                           header Referrer-Policy "no-referrer"

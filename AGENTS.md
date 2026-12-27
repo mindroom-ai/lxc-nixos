@@ -368,7 +368,7 @@ incus exec mindroom -- /run/current-system/sw/bin/systemctl restart \
 | `tuwunel` | Local Matrix homeserver (MindRoom Tuwunel fork, pinned release binary) | 8008 (loopback) |
 | `caddy` | HTTP reverse proxy / routing for the public hostnames | 80 |
 | `mindroom-chat-ui` | MindRoom Chat web client (built in-container on first activation) | 8090 (all interfaces; not open in the container firewall) |
-| `mindroom-lab` | MindRoom agent runtime — local homeserver (optional, default on) | 8765 (loopback; only Connections and OAuth callbacks are proxied in lab-only mode) |
+| `mindroom-lab` | MindRoom agent runtime — local homeserver (optional, default on) | 8765 (loopback; only Connections and OAuth callback and success pages are proxied in lab-only mode) |
 | `mindroom-chat` | MindRoom agent runtime — hosted mindroom.chat (optional, default off) | 8766 (loopback; proxied by Caddy when enabled) |
 | `git-checkout-*` | Keep the MindRoom and MindRoom Chat checkouts at the pinned revisions | — |
 
@@ -415,9 +415,9 @@ Set `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in `hosts/mindroom/secrets/lab-runtime
 Keep the original key if already configured, including when restoring ciphertext or rekeying `.age` files.
 
 The lab dashboard remains reachable locally or over an SSH tunnel to port 8765 without an API key; do not publicly forward that port.
-With only the lab runtime enabled, OAuth authorize, reset, and success links on the site redirect to `http://localhost:8765` with their query intact, so they work only from a browser on the guest or through an SSH tunnel listening on local port 8765.
+With only the lab runtime enabled, OAuth authorize and reset links on the site redirect to `http://localhost:8765` with their query intact, so they work only from a browser on the guest or through an SSH tunnel listening on local port 8765.
 Register `https://mindroom.lab.mindroom.chat/api/oauth/<provider>/callback` with the provider for new lab connections that use the public callback, and check any existing provider-specific redirect URI overrides.
-Because the TLS proxy sees link tokens in the query before redirecting, keep that proxy trusted and omit queries for these routes from its access logs and traces.
+Keep the TLS proxy trusted and omit queries for the authorize, reset, callback, and success paths from its access logs and traces because they can carry link tokens, login codes, or state.
 With `chat.enable = true`, the chat runtime retains its catch-all on port 8766, so the site does not serve the lab Connections portal or lab OAuth routes.
 In this mode lab dashboard OAuth keeps its local default; do not override it to use the site domain for lab callbacks.
 
@@ -435,8 +435,8 @@ Caddy binds **port 80 only**.
 In the reference setup an external reverse proxy (Traefik) owns the certificates for the public `*.lab.mindroom.chat` hostnames and forwards plain HTTP to this container.
 The well-known responses advertise `https://` URLs on that assumption.
 Preserve the public Host header and forward `/_matrix/*`, `/_tuwunel/*`, `/.well-known/openid-configuration`, `/.well-known/matrix/client`, and `/.well-known/matrix/server` on the site domain to Caddy.
-For lab Connections, also forward `/connections`, `/connections/*`, `/api/connections`, `/api/connections/*`, and `GET /api/oauth/<provider>/callback` to Caddy.
-Forward `GET` and `HEAD` for `/api/oauth/<provider>/authorize`, `/api/oauth/<provider>/reset`, and `/api/oauth/<provider>/success` to Caddy so it can redirect them to loopback without serving any dashboard content.
+For lab Connections, also forward `/connections`, `/connections/*`, `/api/connections`, `/api/connections/*`, and `GET` for `/api/oauth/<provider>/callback` and `/api/oauth/<provider>/success` to Caddy.
+Forward `GET` and `HEAD` for `/api/oauth/<provider>/authorize` and `/api/oauth/<provider>/reset` to Caddy so it can redirect them to loopback without serving any dashboard content.
 Do not expose other lab API routes.
 The browser must reach the public HTTPS issuer for device approval.
 When the issuer matches `MATRIX_PUBLIC_HOMESERVER`, MindRoom versions that support this setting send device registration and polling requests to `MATRIX_HOMESERVER` on loopback.
