@@ -86,6 +86,8 @@ Run from the repo root, on any machine with Nix (`.#ragenix` uses the repo-pinne
 The `nix shell` command needs flakes enabled; on a stock Nix install add `--extra-experimental-features 'nix-command flakes'` after `nix`.
 If you run this on a machine other than the Incus host, copy the results back into the clone mounted at `/mnt/repo` before deploying: the generated `.age` files AND both edited `secrets.nix` files.
 
+Use `--fresh-install` only before the first boot of a new deployment with no existing lab state, never when restoring secrets or changing recipients for an existing deployment.
+
 **Non-interactive (recommended for agents and automation):**
 
 If `OPENAI_API_KEY` is already exported in your environment, it is used directly; otherwise `read -rsp` prompts silently on a TTY (or fails closed if stdin is not a TTY) so the key never enters shell history.
@@ -114,7 +116,7 @@ Plaintext staging requires a filesystem verified as `tmpfs` (`$XDG_RUNTIME_DIR` 
   SECRETS_TMP="$(umask 077 && mktemp -d "$TMPFS_BASE/mindroom-secrets.XXXXXX")"
   trap 'rm -rf "$SECRETS_TMP"' EXIT
   (umask 077 && printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY" > "$SECRETS_TMP/agent-integrations.env")
-  nix shell .#ragenix -c ./scripts/bootstrap-secrets.sh --non-interactive --values-dir "$SECRETS_TMP"
+  nix shell .#ragenix -c ./scripts/bootstrap-secrets.sh --non-interactive --fresh-install --values-dir "$SECRETS_TMP"
 )
 ```
 
@@ -125,10 +127,10 @@ If you enabled `chat.enable = true`, add a line inside the step-7 block before `
 **Interactive (humans):**
 
 ```bash
-nix shell .#ragenix -c ./scripts/bootstrap-secrets.sh
+nix shell .#ragenix -c ./scripts/bootstrap-secrets.sh --fresh-install
 ```
 
-The script opens `$EDITOR` once per secret, pre-filled from the matching template (with the registration token already generated and synced into the lab env buffer).
+The script opens `$EDITOR` once per secret, pre-filled from the matching template (with the registration token and, on a fresh install, the credential encryption key already added to the lab env buffer).
 
 Files created:
 
@@ -143,9 +145,12 @@ Files created:
 Rules that matter:
 
 - `registration-token.age` and the `MATRIX_REGISTRATION_TOKEN` value inside `lab-runtime.env.age` must be the SAME token.
-  The bootstrap script keeps them in sync automatically; only if you edit these secrets by hand do you need to keep them identical yourself.
+  The bootstrap script seeds both with the same value when creating them together.
+  If recreating only one, stage the original `registration-token` in `--values-dir` or restore the original secret so the two still match.
 - The lab template's `MATRIX_HOMESERVER=http://127.0.0.1:8008` and `MATRIX_SERVER_NAME=mindroom.lab.mindroom.chat` defaults are correct for an unmodified deployment; keep them.
 - `templates/lab-runtime.env.example` sets `MINDROOM_OWNER_USER_ID=@you:mindroom.lab.mindroom.chat`, which `mindroom config init` reads on first boot to populate `administrators` and `room_defaults` without editing `config.yaml` (change the localpart in `lab-runtime.env` before first boot if you want a different username). agenix provides the runtime env; config init's starter `.env` is removed.
+- Fresh bootstrap generates a `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in the lab template before encryption, but never if a real `.age` file already exists or you supplied your own `lab-runtime.env` file.
+  If supplying that file or resuming an interrupted first bootstrap, ensure the key is set before the first boot as described in [Matrix Account Sign-In](#matrix-account-sign-in).
 - Only bootstrap `chat-runtime.env.age` when you enabled the chat runtime: `./scripts/bootstrap-secrets.sh --with-chat`.
 - Upgrading an existing deployment:
   - Add `MINDROOM_OWNER_USER_ID=@you:mindroom.lab.mindroom.chat` (or your Matrix user ID) to `lab-runtime.env.age`, and replace `__MINDROOM_OWNER_USER_ID_FROM_PAIRING__` in `/var/lib/mindroom/lab/config.yaml` once with your YAML-quoted Matrix user ID (for example `"@you:mindroom.lab.mindroom.chat"`).
@@ -154,7 +159,9 @@ Rules that matter:
   ragenix finds keys in the default SSH paths; otherwise pass `--identity /path/to/key`.
   Non-interactive runs never re-encrypt existing secrets.
 - On a truly fresh clone every `.age` file is a `PLACEHOLDER_RAGENIX_SECRET` sentinel that the script replaces.
-  If a previous attempt left real `.age` files behind (for example, encrypted before the host key was added to the recipients), a non-interactive run detects that they do not match the current recipients and fails with instructions; delete the listed files and re-run.
+  If a previous attempt left real `.age` files behind (for example, encrypted before the host key was added to the recipients), a non-interactive run detects the mismatch and fails.
+  Rekey existing secrets where possible.
+  If recreating secrets, remove `--fresh-install` and restore the original values from your backup.
 
 ## 8. Preflight Checks
 
@@ -326,7 +333,7 @@ Expect `Registered @you:mindroom.lab.mindroom.chat ...` followed by `Reply from 
 ## Expectations After Deploy
 
 - `tuwunel`, `caddy`, and the MindRoom Chat web UI work with no external services.
-- On the site domain only `/_matrix/*` and the well-known endpoints exist; other paths return 404 unless the chat runtime (which serves the app backend) is enabled.
+- The site domain serves Matrix, Tuwunel sign-in, discovery, and (with only the lab runtime enabled) the Connections portal, but never the lab dashboard.
 - `mindroom-lab` runs as `mindroom` with passwordless `sudo`, Docker, and Incus access, and keeps its setup (`/var/lib/mindroom/lab`) in Git.
 - When signing in through MindRoom Chat (which defaults to hosted `mindroom.chat`), enter the lab homeserver `https://mindroom.lab.mindroom.chat` (served through your TLS proxy) before logging in.
 - TLS: nothing in this container terminates TLS.
@@ -338,7 +345,9 @@ The deployed versions are pinned in [hosts/mindroom/constants.nix](hosts/mindroo
 The `update-pins` GitHub workflow bumps the pins to the latest upstream daily (gated on `nix flake check`); `./scripts/update-pins.sh` does the same locally.
 
 To apply updates to a running container: update the repo clone (`git pull`), then re-run the deploy command from step 9.
-The switch moves the checkouts to the new pins and restarts the affected services; a MindRoom Chat pin bump rebuilds the web UI during the switch, which takes a few extra minutes.
+The switch moves clean checkouts to the new pins and restarts the affected services.
+When the MindRoom checkout moves, its ignored `frontend/dist` is cleared so the runtime rebuilds it using Bun on startup.
+A MindRoom Chat pin bump rebuilds the web UI during the switch, which takes a few extra minutes.
 Checkouts with local (uncommitted) changes are never touched by updates.
 
 ## Recovery
@@ -359,7 +368,7 @@ incus exec mindroom -- /run/current-system/sw/bin/systemctl restart \
 | `tuwunel` | Local Matrix homeserver (MindRoom Tuwunel fork, pinned release binary) | 8008 (loopback) |
 | `caddy` | HTTP reverse proxy / routing for the public hostnames | 80 |
 | `mindroom-chat-ui` | MindRoom Chat web client (built in-container on first activation) | 8090 (all interfaces; not open in the container firewall) |
-| `mindroom-lab` | MindRoom agent runtime — local homeserver (optional, default on) | 8765 (loopback; unauthenticated dashboard/API, not proxied) |
+| `mindroom-lab` | MindRoom agent runtime — local homeserver (optional, default on) | 8765 (loopback; only Connections and OAuth callback and success pages are proxied in lab-only mode) |
 | `mindroom-chat` | MindRoom agent runtime — hosted mindroom.chat (optional, default off) | 8766 (loopback; proxied by Caddy when enabled) |
 | `git-checkout-*` | Keep the MindRoom and MindRoom Chat checkouts at the pinned revisions | — |
 
@@ -389,6 +398,29 @@ On first boot, the state directory is also initialized as a Git repo with a deny
 Secrets are only required for runtimes you actually enable.
 Encrypted secrets and their recipient lists live in `secrets/shared/` and `hosts/mindroom/secrets/` (the repo ships placeholders only), seeded from plaintext templates in `templates/`.
 
+### Matrix Account Sign-In
+
+With `lab.enable = true` and `chat.enable = false`, sign in to MindRoom Chat on the lab homeserver, then go to **Settings → Agents & servers → Advanced → Computer service URL**, enter `https://mindroom.lab.mindroom.chat`, and save.
+Select **Open Connections** on the **Connected accounts** tile, or open `https://mindroom.lab.mindroom.chat/connections/` in your browser.
+When an agent offers `matrix_user`, select **Connect** in **Agents & tools** and approve the device code on the lab homeserver as the same Matrix user.
+The current pins provide the Connections portal but predate the Matrix account controls; those controls require a MindRoom and MindRoom Chat version that support them and an agent configured with `matrix_user`.
+
+Fresh template-based installs get a random key in `lab-runtime.env.age` because the `.env` from `mindroom config init` is removed on first boot.
+The lab unit defaults `MATRIX_PUBLIC_HOMESERVER` to the HTTPS site origin in both runtime modes.
+Only when the chat runtime is disabled does it default `MINDROOM_PUBLIC_URL` to the HTTPS site origin and `MINDROOM_CONNECTIONS_ALLOWED_ORIGINS` to the HTTPS Chat origin.
+The agenix env files can override these defaults.
+To opt in on an existing install, first plan to migrate or reconnect saved credentials and, if applicable, migrate the egress broker's CA key: enabling encryption makes existing plaintext records unreadable.
+If no key is set, generate a base64-encoded 32-byte random key (`head -c 32 /dev/urandom | base64`) directly into your secret workflow without logging it.
+Set `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in `hosts/mindroom/secrets/lab-runtime.env.age` with `nix shell .#ragenix -c ragenix --rules hosts/mindroom/secrets/secrets.nix --edit hosts/mindroom/secrets/lab-runtime.env.age` from the repo root, then apply the updated secret.
+Keep the original key if already configured, including when restoring ciphertext or rekeying `.age` files.
+
+The lab dashboard remains reachable locally or over an SSH tunnel to port 8765 without an API key; do not publicly forward that port.
+With only the lab runtime enabled, OAuth authorize and reset links on the site redirect to `http://localhost:8765` with their query intact, so they work only from a browser on the guest or through an SSH tunnel listening on local port 8765.
+Register `https://mindroom.lab.mindroom.chat/api/oauth/<provider>/callback` with the provider for new lab connections that use the public callback, and check any existing provider-specific redirect URI overrides.
+Keep the TLS proxy trusted and omit URL queries and the `Referer` and `Location` headers from logs and traces for both the site and chat domains because sign-in URLs can carry codes and tokens.
+With `chat.enable = true`, the chat runtime retains its catch-all on port 8766, so the site does not serve the lab Connections portal or lab OAuth routes.
+In this mode lab dashboard OAuth keeps its local default; do not override it to use the site domain for lab callbacks.
+
 ### Security Model
 
 The container is the security boundary, and everything inside it is deliberately trusted:
@@ -402,6 +434,13 @@ The container firewall opens TCP 80 (Caddy), TCP 22 (SSH), and UDP 60000–61000
 Caddy binds **port 80 only**.
 In the reference setup an external reverse proxy (Traefik) owns the certificates for the public `*.lab.mindroom.chat` hostnames and forwards plain HTTP to this container.
 The well-known responses advertise `https://` URLs on that assumption.
+Preserve the public Host header and forward `/_matrix/*`, `/_tuwunel/*`, `/.well-known/openid-configuration`, `/.well-known/matrix/client`, and `/.well-known/matrix/server` on the site domain to Caddy.
+For lab Connections, also forward `/connections`, `/connections/*`, `/api/connections`, `/api/connections/*`, and `GET` for `/api/oauth/<provider>/callback` and `/api/oauth/<provider>/success` to Caddy.
+Forward `GET` and `HEAD` for `/api/oauth/<provider>/authorize` and `/api/oauth/<provider>/reset` to Caddy so it can redirect them to loopback without serving any dashboard content.
+Do not expose other lab API routes.
+The browser must reach the public HTTPS issuer for device approval.
+When the issuer matches `MATRIX_PUBLIC_HOMESERVER`, MindRoom versions that support this setting send device registration and polling requests to `MATRIX_HOMESERVER` on loopback.
+Versions with Matrix device login that predate this setting also need the lab runtime to reach the public HTTPS issuer.
 
 If you have no TLS-terminating proxy in front, do not expose port 80 to the internet as-is.
 Either put one there, or remove the `":80"` suffixes in [hosts/mindroom/caddy.nix](hosts/mindroom/caddy.nix) and open port 443 in [hosts/mindroom/networking.nix](hosts/mindroom/networking.nix) so Caddy provisions certificates itself (needs public DNS and reachability on 80/443).
@@ -423,7 +462,7 @@ Changing the public domains in `constants.nix` is not enough by itself: `MATRIX_
 
 ### What Was Verified
 
-Verified end-to-end on 2026-07-08 by deploying a fresh `images:nixos/unstable` Incus container from this repo, following the runbook above literally:
+Verified end-to-end on 2026-07-08 by deploying a fresh `images:nixos/unstable` Incus container from this repo, following the runbook as it stood then:
 
 - `nix flake` evaluation and full toplevel build
 - secret bootstrap via `nix shell .#ragenix -c ./scripts/bootstrap-secrets.sh` (including the refusal path when recipients are missing) and agenix decryption inside the container at activation

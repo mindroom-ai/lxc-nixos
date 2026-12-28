@@ -44,6 +44,13 @@ let
     registration_token_file = "${config.age.secrets.registration-token.path}"
     allow_federation = false
     max_request_size = 25165824
+    mindroom_openid_audience = true
+
+    [global.well_known]
+    client = "https://${siteDomain}"
+
+    [global.authentication.oidc]
+    native_auth = true
   '';
 in
 {

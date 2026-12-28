@@ -9,11 +9,12 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 host="mindroom"
 with_chat=0
 non_interactive=0
+fresh_install=0
 values_dir=""
 
 usage() {
   cat <<'USAGE'
-Usage: bootstrap-secrets.sh [host] [--with-chat] [--non-interactive] [--values-dir DIR]
+Usage: bootstrap-secrets.sh [host] [--with-chat] [--non-interactive] [--fresh-install] [--values-dir DIR]
 
   --with-chat        Also bootstrap chat-runtime.env.age (only needed when
                      mindroom.runtime.chat.enable = true).
@@ -21,6 +22,9 @@ Usage: bootstrap-secrets.sh [host] [--with-chat] [--non-interactive] [--values-d
                      template (or the matching file in --values-dir), the
                      registration token is generated automatically and synced
                      into lab-runtime.env, and existing secrets are kept.
+  --fresh-install    Only for new deployments with no existing lab state.
+                     Seed a credential encryption key when using the lab
+                     template and no real .age files exist yet.
   --values-dir DIR   Take secret contents from DIR instead of templates/.
                      File names (no .age suffix): agent-integrations.env,
                      agent-tooling.env, agent-runtime.env, lab-runtime.env,
@@ -33,6 +37,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --with-chat) with_chat=1 ;;
     --non-interactive) non_interactive=1 ;;
+    --fresh-install) fresh_install=1 ;;
     --values-dir)
       shift
       values_dir="${1:?--values-dir needs an argument}"
@@ -260,6 +265,26 @@ elif ! grep -q "^MATRIX_REGISTRATION_TOKEN=$registration_token\$" "$content_dir/
   echo "registration token; the lab runtime cannot register agents unless they match." >&2
 fi
 
+# A fresh state directory cannot be inferred from missing ciphertext: an
+# operator may be restoring or rekeying secrets for an existing deployment.
+seed_lab_encryption_key() {
+  local file
+  [ "$fresh_install" = "1" ] || return 0
+  [ -z "$values_dir" ] || [ ! -f "$values_dir/lab-runtime.env" ] || return 0
+  for file in "$host_dir"/secrets/*.age "$repo_root"/secrets/shared/*.age; do
+    if [ -e "$file" ] || [ -L "$file" ]; then
+      grep -qx 'PLACEHOLDER_RAGENIX_SECRET' "$file" || return 0
+    fi
+  done
+  if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?MINDROOM_CREDENTIALS_ENCRYPTION_KEY[[:space:]]*=' "$content_dir/lab-runtime.env"; then
+    {
+      printf '\nMINDROOM_CREDENTIALS_ENCRYPTION_KEY='
+      head -c 32 /dev/urandom | base64
+    } >>"$content_dir/lab-runtime.env"
+  fi
+}
+seed_lab_encryption_key
+
 # --- Encrypt -----------------------------------------------------------------
 
 edit_secret() {
@@ -372,17 +397,15 @@ if [ "${#stale_secrets[@]}" -gt 0 ]; then
   for s in "${stale_secrets[@]}"; do
     echo "  - ${s#"$repo_root"/}" >&2
   done
-  echo "Fix by either deleting the listed files and re-running this script, or" >&2
-  echo "re-encrypting them to the current recipients (needs an operator identity" >&2
-  echo "that can decrypt them):" >&2
+  echo "Re-encrypt to the current recipients with an identity that can decrypt them:" >&2
   echo "  ragenix --rules <secrets.nix> --rekey --identity /path/to/key" >&2
+  echo "If recreating secrets, omit --fresh-install and restore the original values." >&2
   exit 1
 fi
 
 echo
 echo "Secrets bootstrapped for host '$host'."
-echo "The Tuwunel registration token was written to registration-token.age and"
-echo "synced into lab-runtime.env.age; there is nothing to keep aligned by hand."
+echo "Ensure MATRIX_REGISTRATION_TOKEN in lab-runtime.env.age matches registration-token.age if either file was kept or edited."
 if [ -n "$values_dir" ]; then
   echo "Reminder: $values_dir contains plaintext secrets; delete it when done."
 fi

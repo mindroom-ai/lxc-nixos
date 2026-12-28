@@ -5,11 +5,31 @@ let
     publicChatDomain
     publicSiteDomain
     ;
-  chatEnabled = config.mindroom.runtime.chat.enable;
+  inherit (config.mindroom.runtime) lab chat;
+
+  # Sign-in codes can reach queries and redirect or referrer headers on either domain.
+  redactSignIn = ''
+    format filter {
+      wrap json
+      fields {
+        request>uri regexp "[?].*$" ""
+        request>headers>Referer delete
+        resp_headers>Location delete
+      }
+    }
+  '';
+  accessLog = host: ''
+    output file ${config.services.caddy.logDir}/access-${host}.log
+    ${redactSignIn}
+  '';
 in
 {
   services.caddy = {
     enable = true;
+    logFormat = ''
+      level ERROR
+      ${redactSignIn}
+    '';
     virtualHosts = {
       # All virtual hosts bind :80 on purpose: in the reference setup an
       # external reverse proxy (Traefik) terminates TLS for the public
@@ -17,6 +37,7 @@ in
       # such proxy, drop the ":80" suffixes so Caddy provisions certificates
       # itself (requires public DNS + reachability on 80/443).
       "${publicSiteDomain}:80" = {
+        logFormat = accessLog "${publicSiteDomain}:80";
         extraConfig = ''
           route {
             # Served even though federation is disabled in Tuwunel; harmless,
@@ -38,7 +59,8 @@ in
               }
             }
 
-            handle /_matrix/* {
+            @homeserver path /_matrix/* /_tuwunel/* /.well-known/openid-configuration
+            handle @homeserver {
               reverse_proxy 127.0.0.1:8008
             }
 
@@ -47,7 +69,7 @@ in
             }
 
             ${
-              if chatEnabled then
+              if chat.enable then
                 ''
                   # The hosted-runtime backend (mindroom-chat) serves the app
                   # and the /v1/local-mindroom API on 8766.
@@ -57,10 +79,43 @@ in
                 ''
               else
                 ''
-                  # Without the chat runtime there is no app backend on this
-                  # domain; only the Matrix API and well-known endpoints
-                  # exist. The lab dashboard (127.0.0.1:8765) is deliberately
-                  # not proxied: it is unauthenticated.
+                  ${
+                    if lab.enable then
+                      ''
+                        # Use the decoded, uncleaned path (unlike Caddy's path matcher).
+                        # Do not let ambiguous paths into the no-key lab API.
+                        @connections {
+                          vars_regexp {http.request.uri.path} ^/(api/)?connections(/.*)?$
+                          not vars_regexp {http.request.uri.path} `//|/\.{1,2}(/|$)|\\|%[0-9A-Fa-f]{2}`
+                        }
+                        handle @connections {
+                          reverse_proxy 127.0.0.1:8765
+                        }
+
+                        # The callback requires pending OAuth state; success only renders a notice.
+                        @oauth_return {
+                          method GET
+                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/(callback|success)$
+                        }
+                        handle @oauth_return {
+                          reverse_proxy 127.0.0.1:8765
+                        }
+
+                        # Open dashboard OAuth pages on the browser's local tunnel, never through Caddy.
+                        @oauth_loopback {
+                          method GET HEAD
+                          vars_regexp {http.request.uri.path} ^/api/oauth/[a-zA-Z0-9:_-]+/(authorize|reset)$
+                        }
+                        handle @oauth_loopback {
+                          header Cache-Control "no-store"
+                          header Referrer-Policy "no-referrer"
+                          redir http://localhost:8765{uri} 302
+                        }
+                      ''
+                    else
+                      ""
+                  }
+                  # Never proxy the no-key lab dashboard or its other APIs.
                   handle {
                     respond "Not found" 404
                   }
@@ -71,6 +126,7 @@ in
       };
 
       "${publicChatDomain}:80" = {
+        logFormat = accessLog "${publicChatDomain}:80";
         extraConfig = ''
           reverse_proxy 127.0.0.1:8090
         '';
