@@ -417,7 +417,7 @@ Keep the original key if already configured, including when restoring ciphertext
 The lab dashboard remains reachable locally or over an SSH tunnel to port 8765 without an API key; do not publicly forward that port.
 With only the lab runtime enabled, OAuth authorize and reset links on the site redirect to `http://localhost:8765` with their query intact, so they work only from a browser on the guest or through an SSH tunnel listening on local port 8765.
 Register `https://mindroom.lab.mindroom.chat/api/oauth/<provider>/callback` with the provider for new lab connections that use the public callback, and check any existing provider-specific redirect URI overrides.
-Keep the TLS proxy trusted and omit queries for the authorize, reset, callback, and success paths from its access logs and traces because they can carry link tokens, login codes, or state.
+Keep the TLS proxy trusted and omit URL queries and the `Referer` and `Location` headers from logs and traces for both the site and chat domains because sign-in URLs can carry codes and tokens.
 With `chat.enable = true`, the chat runtime retains its catch-all on port 8766, so the site does not serve the lab Connections portal or lab OAuth routes.
 In this mode lab dashboard OAuth keeps its local default; do not override it to use the site domain for lab callbacks.
 
