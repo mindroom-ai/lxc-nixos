@@ -132,7 +132,8 @@ Supported filenames in `--values-dir` (no `.age` suffix): `agent-integrations.en
 Missing files fall back to `templates/`.
 If you enabled `chat.enable = true`, write `$SECRETS_TMP/chat-runtime.env` inside the block before `nix shell …` and append `--with-chat` to the bootstrap command.
 On an existing deployment, use this non-interactive example with `--with-chat` only if `chat-runtime.env.age` is missing or still a placeholder, and omit `--fresh-install`.
-Restore any other missing existing secrets from backup first.
+Before running that command, verify that all five non-Chat files in the table below contain this deployment's real ciphertext.
+If any is absent or still contains the `PLACEHOLDER_RAGENIX_SECRET` sentinel, stop and restore it from backup before proceeding.
 Skip the API-key prompt and the line staging `agent-integrations.env` for that run, since non-interactive mode keeps existing secrets.
 Non-interactive mode ignores staged Chat values when real ciphertext already exists; to correct its credentials, [edit the secret in place](#edit-an-existing-secret-in-place).
 
