@@ -131,8 +131,10 @@ Plaintext staging requires a filesystem verified as `tmpfs` (`$XDG_RUNTIME_DIR` 
 Supported filenames in `--values-dir` (no `.age` suffix): `agent-integrations.env`, `agent-tooling.env`, `agent-runtime.env`, `lab-runtime.env`, `chat-runtime.env`, `registration-token`.
 Missing files fall back to `templates/`.
 If you enabled `chat.enable = true`, write `$SECRETS_TMP/chat-runtime.env` inside the block before `nix shell …` and append `--with-chat` to the bootstrap command.
-When adding Chat to an existing deployment, first restore any missing existing secrets from backup, then use this non-interactive example with `--with-chat` and omit `--fresh-install`.
+On an existing deployment, use this non-interactive example with `--with-chat` only if `chat-runtime.env.age` is missing or still a placeholder, and omit `--fresh-install`.
+Restore any other missing existing secrets from backup first.
 Skip the API-key prompt and the line staging `agent-integrations.env` for that run, since non-interactive mode keeps existing secrets.
+Non-interactive mode ignores staged Chat values when real ciphertext already exists; to correct its credentials, [edit the secret in place](#edit-an-existing-secret-in-place).
 
 **Interactive (humans):**
 
@@ -165,14 +167,32 @@ Rules that matter:
 - Upgrading an existing deployment:
   - Add `MINDROOM_OWNER_USER_ID=@you:mindroom.lab.mindroom.chat` (or your Matrix user ID) to `lab-runtime.env.age`, and replace `__MINDROOM_OWNER_USER_ID_FROM_PAIRING__` in `/var/lib/mindroom/lab/config.yaml` once with your YAML-quoted Matrix user ID (for example `"@you:mindroom.lab.mindroom.chat"`).
   - agenix values now win over any local `.env`; put overrides in the encrypted runtime env (`lab-runtime.env.age` / `chat-runtime.env.age`) and delete any empty lines such as `OPENAI_API_KEY=` that would override `agent-integrations.env.age`.
-- Re-editing an existing secret interactively requires the operator private key.
-  For a key outside the default SSH paths, invoke `ragenix` directly using `nix shell .#ragenix -c ragenix` with `--identity /path/to/key` and the appropriate `--rules` and `--edit` arguments.
-  The bootstrap script does not accept `--identity`.
-  Non-interactive runs never re-encrypt existing secrets.
 - On a truly fresh clone every `.age` file is a `PLACEHOLDER_RAGENIX_SECRET` sentinel that the script replaces.
   If a previous attempt left real `.age` files behind (for example, encrypted before the host key was added to the recipients), a non-interactive run detects the mismatch and fails.
   Rekey existing secrets where possible.
   If recreating secrets, remove `--fresh-install` and restore the original values from your backup.
+
+### Edit an Existing Secret in Place
+
+Run direct `ragenix` edits from the repo root with `TMPDIR` set to a private directory on verified tmpfs, as in this example for `chat-runtime.env.age`.
+Use an editor that keeps any swap or backup files in that directory or disables them.
+The edit requires an operator private key that can decrypt the existing secret.
+For a key outside the default SSH paths, append `--identity /path/to/key` to the `ragenix` invocation; the bootstrap script does not accept `--identity`.
+
+```bash
+(
+  set -euo pipefail
+  TMPFS_BASE=/dev/shm
+  if [ ! -d "$TMPFS_BASE" ] || [ ! -w "$TMPFS_BASE" ] || [ "$(stat -f -c %T "$TMPFS_BASE" 2>/dev/null)" != tmpfs ]; then
+    echo "Refusing to edit: $TMPFS_BASE is not a writable tmpfs." >&2
+    exit 1
+  fi
+  EDIT_TMP="$(umask 077 && mktemp -d "$TMPFS_BASE/mindroom-edit.XXXXXX")"
+  trap 'rm -rf -- "$EDIT_TMP"' EXIT
+  TMPDIR="$EDIT_TMP" nix shell .#ragenix -c ragenix \
+    --rules hosts/mindroom/secrets/secrets.nix --edit hosts/mindroom/secrets/chat-runtime.env.age
+)
+```
 
 ## 8. Preflight Checks
 
@@ -423,7 +443,7 @@ Only when the chat runtime is disabled does it default `MINDROOM_PUBLIC_URL` to 
 The agenix env files can override these defaults.
 To opt in on an existing install, first plan to migrate or reconnect saved credentials and, if applicable, migrate the egress broker's CA key: enabling encryption makes existing plaintext records unreadable.
 If no key is set, generate a base64-encoded 32-byte random key (`head -c 32 /dev/urandom | base64`) directly into your secret workflow without logging it.
-Set `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in `hosts/mindroom/secrets/lab-runtime.env.age` with `nix shell .#ragenix -c ragenix --rules hosts/mindroom/secrets/secrets.nix --edit hosts/mindroom/secrets/lab-runtime.env.age` from the repo root, then apply the updated secret.
+To set `MINDROOM_CREDENTIALS_ENCRYPTION_KEY`, [edit the secret in place](#edit-an-existing-secret-in-place), using `hosts/mindroom/secrets/lab-runtime.env.age` as the `--edit` target, then apply the updated secret.
 Keep the original key if already configured, including when restoring ciphertext or rekeying `.age` files.
 
 The lab dashboard remains reachable locally or over an SSH tunnel to port 8765 without an API key; do not publicly forward that port.
