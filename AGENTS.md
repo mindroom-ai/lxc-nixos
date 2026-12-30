@@ -7,11 +7,10 @@ For a high-level overview, read [README.md](README.md); full technical, security
 
 ## Preconditions
 
-- A Linux host that runs (or can run) Incus.
-  The Incus daemon is Linux-only.
+- An `x86_64-linux` host that runs (or can run) Incus.
 - Shell access to that host.
 - An SSH public key for the operator.
-- `nix` on an `x86_64-linux` machine for secret bootstrapping (the Incus host, a Linux workstation, or the container itself); the bootstrap script stages plaintext only on tmpfs.
+- `nix` on an `x86_64-linux` machine for secret bootstrapping (the Incus host, a workstation, or the container itself).
 
 ## 1. Install Incus on the Host (skip if present)
 
@@ -131,7 +130,9 @@ Plaintext staging requires a filesystem verified as `tmpfs` (`$XDG_RUNTIME_DIR` 
 
 Supported filenames in `--values-dir` (no `.age` suffix): `agent-integrations.env`, `agent-tooling.env`, `agent-runtime.env`, `lab-runtime.env`, `chat-runtime.env`, `registration-token`.
 Missing files fall back to `templates/`.
-If you enabled `chat.enable = true`, add a line inside the step-7 block before `nix shell …` to write `$SECRETS_TMP/chat-runtime.env`, and append `--with-chat`.
+If you enabled `chat.enable = true`, write `$SECRETS_TMP/chat-runtime.env` inside the block before `nix shell …` and append `--with-chat` to the bootstrap command.
+When adding Chat to an existing deployment, first restore any missing existing secrets from backup, then use this non-interactive example with `--with-chat` and omit `--fresh-install`.
+Skip the API-key prompt and the line staging `agent-integrations.env` for that run, since non-interactive mode keeps existing secrets.
 
 **Interactive (humans):**
 
@@ -139,6 +140,7 @@ If you enabled `chat.enable = true`, add a line inside the step-7 block before `
 nix shell .#ragenix -c ./scripts/bootstrap-secrets.sh --fresh-install
 ```
 
+Append `--with-chat` only if you enabled `chat.enable = true` for this fresh deployment.
 The script opens `$EDITOR` once per secret, pre-filled from the matching template (with the registration token and, on a fresh install, the credential encryption key already added to the lab env buffer).
 
 Files created:
@@ -160,12 +162,12 @@ Rules that matter:
 - `templates/lab-runtime.env.example` sets `MINDROOM_OWNER_USER_ID=@you:mindroom.lab.mindroom.chat`, which `mindroom config init` reads on first boot to populate `administrators` and `room_defaults` without editing `config.yaml` (change the localpart in `lab-runtime.env` before first boot if you want a different username). agenix provides the runtime env; config init's starter `.env` is removed.
 - Fresh bootstrap generates a `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in the lab template before encryption, but never if a real `.age` file already exists or you supplied your own `lab-runtime.env` file.
   If supplying that file or resuming an interrupted first bootstrap, ensure the key is set before the first boot as described in [Matrix Account Sign-In](#matrix-account-sign-in).
-- Only bootstrap `chat-runtime.env.age` when you enabled the chat runtime: append `--with-chat` to the bootstrap command above.
 - Upgrading an existing deployment:
   - Add `MINDROOM_OWNER_USER_ID=@you:mindroom.lab.mindroom.chat` (or your Matrix user ID) to `lab-runtime.env.age`, and replace `__MINDROOM_OWNER_USER_ID_FROM_PAIRING__` in `/var/lib/mindroom/lab/config.yaml` once with your YAML-quoted Matrix user ID (for example `"@you:mindroom.lab.mindroom.chat"`).
   - agenix values now win over any local `.env`; put overrides in the encrypted runtime env (`lab-runtime.env.age` / `chat-runtime.env.age`) and delete any empty lines such as `OPENAI_API_KEY=` that would override `agent-integrations.env.age`.
 - Re-editing an existing secret interactively requires the operator private key.
-  ragenix finds keys in the default SSH paths; otherwise pass `--identity /path/to/key`.
+  For a key outside the default SSH paths, invoke `ragenix` directly using `nix shell .#ragenix -c ragenix` with `--identity /path/to/key` and the appropriate `--rules` and `--edit` arguments.
+  The bootstrap script does not accept `--identity`.
   Non-interactive runs never re-encrypt existing secrets.
 - On a truly fresh clone every `.age` file is a `PLACEHOLDER_RAGENIX_SECRET` sentinel that the script replaces.
   If a previous attempt left real `.age` files behind (for example, encrypted before the host key was added to the recipients), a non-interactive run detects the mismatch and fails.
@@ -273,6 +275,7 @@ if [ "$OWNER_DOMAIN" != "$SERVER_NAME" ]; then
   echo "MINDROOM_OWNER_USER_ID domain '$OWNER_DOMAIN' does not match MATRIX_SERVER_NAME '$SERVER_NAME'." >&2
   exit 1
 fi
+AGENT_ID="@mindroom_mind:$SERVER_NAME"
 USER_LOCALPART="${OWNER_ID#@}"
 USER_LOCALPART="${USER_LOCALPART%%:*}"
 PASSWORD=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
@@ -316,7 +319,7 @@ curl -sfS -X POST -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: app
   -d '{}' "http://127.0.0.1:8008/_matrix/client/v3/join/$ENC_ROOM" >/dev/null
 sleep 2
 curl -sfS -X PUT -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"msgtype":"m.text","body":"@mindroom_mind reply with exactly: LXC-OK","m.mentions":{"user_ids":["@mindroom_mind:mindroom.lab.mindroom.chat"]}}' \
+  -d "$(jq -cn --arg agent "$AGENT_ID" '{msgtype:"m.text",body:"@mindroom_mind reply with exactly: LXC-OK","m.mentions":{user_ids:[$agent]}}')" \
   "http://127.0.0.1:8008/_matrix/client/v3/rooms/$ENC_ROOM/send/m.room.message/test-$(date +%s)" >/dev/null
 
 # Poll for @mindroom_mind's reply (handles both initial messages and streaming edits).
@@ -324,8 +327,8 @@ REPLY=""
 for _ in $(seq 1 45); do
   REPLY=$(curl -sS -H "Authorization: Bearer $ACCESS_TOKEN" \
     "http://127.0.0.1:8008/_matrix/client/v3/rooms/$ENC_ROOM/messages?dir=b&limit=20" | \
-    jq -r '.chunk[]
-      | select(.type == "m.room.message" and .sender == "@mindroom_mind:mindroom.lab.mindroom.chat")
+    jq -r --arg agent "$AGENT_ID" '.chunk[]
+      | select(.type == "m.room.message" and .sender == $agent)
       | (.content."m.new_content".body // .content.body // "")
       | select(contains("LXC-OK"))' | head -n 1)
   [ -n "$REPLY" ] && break
@@ -337,7 +340,7 @@ printf 'Reply from @mindroom_mind: %s\n' "$REPLY"
 EOF
 ```
 
-Expect `Registered @you:mindroom.lab.mindroom.chat ...` followed by `Reply from @mindroom_mind: LXC-OK`.
+Expect `Registered` with your configured owner ID, followed by `Reply from @mindroom_mind: LXC-OK`.
 
 ## Expectations After Deploy
 
