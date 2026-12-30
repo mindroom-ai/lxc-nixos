@@ -11,7 +11,7 @@ For a high-level overview, read [README.md](README.md); full technical, security
   The Incus daemon is Linux-only.
 - Shell access to that host.
 - An SSH public key for the operator.
-- `nix` on a Linux machine for secret bootstrapping (the Incus host, a Linux workstation, or the container itself); the bootstrap script stages plaintext only on tmpfs, which macOS lacks.
+- `nix` on an `x86_64-linux` machine for secret bootstrapping (the Incus host, a Linux workstation, or the container itself); the bootstrap script stages plaintext only on tmpfs.
 
 ## 1. Install Incus on the Host (skip if present)
 
@@ -82,8 +82,17 @@ The repo ships empty recipient arrays and placeholder `.age` files; the bootstra
 
 ## 7. Bootstrap the Secrets
 
-Run from the repo root, on any machine with Nix (`.#ragenix` uses the repo-pinned ragenix, which avoids version mismatches).
-The `nix shell` command needs flakes enabled; on a stock Nix install add `--extra-experimental-features 'nix-command flakes'` after `nix`.
+Run from the repo root on the `x86_64-linux` machine you chose for bootstrapping (`.#ragenix` uses the repo-pinned ragenix).
+On a stock Nix install, enable `nix-command` and `flakes` in the user config on each machine where you run the Nix commands in this step or the [preflight checks](#8-preflight-checks).
+Append this line to `~/.config/nix/nix.conf` (or `$XDG_CONFIG_HOME/nix/nix.conf` if set), creating the file if needed:
+
+```ini
+extra-experimental-features = nix-command flakes
+```
+
+If the file already sets `experimental-features` or `extra-experimental-features`, add any missing features to the existing setting instead.
+This setting applies in fresh shells and to the bootstrap script's nested `nix eval` calls; flags passed only to `nix shell` do not reach those calls.
+
 If you run this on a machine other than the Incus host, copy the results back into the clone mounted at `/mnt/repo` before deploying: the generated `.age` files AND both edited `secrets.nix` files.
 
 Use `--fresh-install` only before the first boot of a new deployment with no existing lab state, never when restoring secrets or changing recipients for an existing deployment.
@@ -151,7 +160,7 @@ Rules that matter:
 - `templates/lab-runtime.env.example` sets `MINDROOM_OWNER_USER_ID=@you:mindroom.lab.mindroom.chat`, which `mindroom config init` reads on first boot to populate `administrators` and `room_defaults` without editing `config.yaml` (change the localpart in `lab-runtime.env` before first boot if you want a different username). agenix provides the runtime env; config init's starter `.env` is removed.
 - Fresh bootstrap generates a `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in the lab template before encryption, but never if a real `.age` file already exists or you supplied your own `lab-runtime.env` file.
   If supplying that file or resuming an interrupted first bootstrap, ensure the key is set before the first boot as described in [Matrix Account Sign-In](#matrix-account-sign-in).
-- Only bootstrap `chat-runtime.env.age` when you enabled the chat runtime: `./scripts/bootstrap-secrets.sh --with-chat`.
+- Only bootstrap `chat-runtime.env.age` when you enabled the chat runtime: append `--with-chat` to the bootstrap command above.
 - Upgrading an existing deployment:
   - Add `MINDROOM_OWNER_USER_ID=@you:mindroom.lab.mindroom.chat` (or your Matrix user ID) to `lab-runtime.env.age`, and replace `__MINDROOM_OWNER_USER_ID_FROM_PAIRING__` in `/var/lib/mindroom/lab/config.yaml` once with your YAML-quoted Matrix user ID (for example `"@you:mindroom.lab.mindroom.chat"`).
   - agenix values now win over any local `.env`; put overrides in the encrypted runtime env (`lab-runtime.env.age` / `chat-runtime.env.age`) and delete any empty lines such as `OPENAI_API_KEY=` that would override `agent-integrations.env.age`.
